@@ -1,0 +1,535 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vocabulary Practice</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 25px;
+  background: #f4f6f9;
+  font-family: Arial, sans-serif;
+  color: #263247;
+}
+
+.container {
+  max-width: 950px;
+  margin: auto;
+}
+
+header, .section {
+  background: white;
+  padding: 23px;
+  border-radius: 14px;
+  margin-bottom: 18px;
+  border: 1px solid #e1e5eb;
+}
+
+h1 {
+  font-size: 25px;
+  margin-top: 0;
+}
+
+h2 {
+  font-size: 21px;
+  margin-top: 0;
+}
+
+.description {
+  color: #64748b;
+  font-size: 14px;
+}
+
+button {
+  padding: 11px 17px;
+  border: none;
+  border-radius: 8px;
+  background: #5578b8;
+  color: white;
+  font-weight: bold;
+  cursor: pointer;
+  margin: 5px 3px 5px 0;
+}
+
+button.secondary {
+  background: #e8edf5;
+  color: #334155;
+}
+
+button:hover {
+  opacity: 0.85;
+}
+
+.progress {
+  float: right;
+  color: #64748b;
+  font-size: 14px;
+  margin-top: 12px;
+}
+
+.item {
+  padding: 13px 0;
+  border-bottom: 1px solid #edf0f4;
+  line-height: 1.8;
+}
+
+.item:last-child {
+  border-bottom: none;
+}
+
+.num {
+  font-weight: bold;
+  margin-right: 7px;
+}
+
+input {
+  width: 190px;
+  max-width: 45vw;
+  padding: 4px 7px;
+  border: none;
+  border-bottom: 2px solid #7894c1;
+  background: #edf3fc;
+  font-size: 16px;
+  border-radius: 4px 4px 0 0;
+}
+
+input:focus {
+  outline: 2px solid #b8c9e5;
+  background: white;
+}
+
+input.correct {
+  background: #e5f6eb;
+  border-bottom-color: #16834a;
+}
+
+input.wrong {
+  background: #fff0ef;
+  border-bottom-color: #c2413b;
+}
+
+.feedback {
+  margin-left: 8px;
+  font-size: 13px;
+  font-weight: bold;
+}
+
+.good {
+  color: #16834a;
+}
+
+.bad {
+  color: #c2413b;
+}
+
+.answer {
+  display: none;
+  color: #16834a;
+  font-size: 13px;
+  margin-left: 28px;
+}
+
+.show-answers .answer {
+  display: block;
+}
+
+@media(max-width:600px) {
+  body {
+    padding: 10px;
+  }
+
+  header, .section {
+    padding: 16px;
+  }
+
+  .progress {
+    float: none;
+    display: block;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<div class="container" id="app">
+
+<header>
+  <h1>Vocabulary Blank Practice</h1>
+
+  <p class="description">
+    Fill in the blanks with the correct vocabulary.
+  </p>
+
+  <button onclick="checkAll()">전체 채점</button>
+  <button class="secondary" onclick="toggleAnswers()">정답 보기</button>
+  <button class="secondary" onclick="resetAll()">다시 풀기</button>
+
+  <span class="progress" id="progress">0 / 15 정답</span>
+</header>
+
+
+<!-- SUPREME COURT -->
+
+<section class="section">
+
+<h2>Supreme court</h2>
+
+<div class="item" data-answer="Judicial branch">
+  <span class="num">1.</span>
+  The Supreme Court is the highest court in the United States,
+  head of the
+  <input autocomplete="off">
+  of the government, and only court established by the US Constitution.
+  <div class="answer">정답: Judicial branch</div>
+</div>
+
+<div class="item" data-answer="repugnant to">
+  <span class="num">2.</span>
+  "A law
+  <input autocomplete="off">
+  the Constitution is void"
+  <div class="answer">정답: repugnant to</div>
+</div>
+
+<div class="item" data-answer="nullified">
+  <span class="num">3.</span>
+  When the court finds a law unconstitutional,
+  it is automatically
+  <input autocomplete="off">.
+  <div class="answer">정답: nullified</div>
+</div>
+
+<div class="item" data-answer="dissent">
+  <span class="num">4.</span>
+  The lone
+  <input autocomplete="off">
+  from Justice Harlan was prophetic:
+  <div class="answer">정답: dissent</div>
+</div>
+
+<div class="item" data-answer="struck down">
+  <span class="num">5.</span>
+  For example, the unanimous Loving v. Virginia decision
+  in 1967
+  <input autocomplete="off">
+  a law prohibiting interracial marriage.
+  <div class="answer">정답: struck down</div>
+</div>
+
+<div class="item" data-answer="incriminate">
+  <span class="num">6.</span>
+  In 1966, Miranda v. Arizona gave suspects the right
+  not to
+  <input autocomplete="off">
+  themselves.
+  <div class="answer">정답: incriminate</div>
+</div>
+
+</section>
+
+
+<!-- LIFE OF THE PARTY -->
+
+<section class="section">
+
+<h2>Life of the party</h2>
+
+<div class="item" data-answer="trapping of a staid">
+  <span class="num">1.</span>
+  This party celebrating the end of the Supreme Court's
+  annual term is an exclusive affair that bears all the
+  <input autocomplete="off">,
+  cultured institution and its privileged occupants.
+  <div class="answer">정답: trapping of a staid</div>
+</div>
+
+<div class="item" data-answer="went viral">
+  <span class="num">2.</span>
+  When she danced with actor Esai Morales at a National
+  Hispanic Foundation for the Arts gala, pictures of her
+  in a shiny black jacket and pants
+  <input autocomplete="off">.
+  <div class="answer">정답: went viral</div>
+</div>
+
+<div class="item" data-answer="culmination">
+  <span class="num">3.</span>
+  Now she was back at the Supreme Court for the
+  <input autocomplete="off">
+  of her first term and the end of term party.
+  <div class="answer">정답: culmination</div>
+</div>
+
+<div class="item" data-answer="foibles">
+  <span class="num">4.</span>
+  Law clerks the young mostly Ivy League trained attorneys
+  who assist the Court
+  <input autocomplete="off">.
+  <div class="answer">정답: foibles</div>
+</div>
+
+<div class="item" data-answer="buttoned-down">
+  <span class="num">5.</span>
+  A
+  <input autocomplete="off">
+  man who rarely shed his suit jacket at the court,
+  Roberts was reluctant, looking visibly uncomfortable.
+  <div class="answer">정답: buttoned-down</div>
+</div>
+
+<div class="item" data-answer="stodgy">
+  <span class="num">6.</span>
+  But now a justice was dancing salsa in a room where
+  portraits of former chief Justice set the
+  <input autocomplete="off"> tone.
+  <div class="answer">정답: stodgy</div>
+</div>
+
+<div class="item" data-answer="relented">
+  <span class="num">7.</span>
+  Ginsburg
+  <input autocomplete="off">
+  and followed Sotomayor in a few steps.
+  <div class="answer">정답: relented</div>
+</div>
+
+<div class="item" data-answer="decorum">
+  <span class="num">8.</span>
+  They thought she was calling too much attention to herself,
+  revealing a self-regard that challenged more than the
+  Court's
+  <input autocomplete="off">.
+  <div class="answer">정답: decorum</div>
+</div>
+
+<div class="item" data-answer="blurring of the lines">
+  <span class="num">9.</span>
+  One justice and one top court officer said separately
+  that it was just too much
+  <input autocomplete="off">
+  between the clerks, who traditionally took the stage
+  at the party, and the justices who sat in judgment
+  in the audience.
+  <div class="answer">정답: blurring of the lines</div>
+</div>
+
+</section>
+
+</div>
+
+
+<script>
+
+const sections = document.querySelectorAll(".section");
+
+let items = [];
+
+function getItems() {
+  items = [...document.querySelectorAll(".item")];
+}
+
+
+// 단어 채점 비교
+function normalize(text) {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[“”"'.!,?:;]/g, "")
+    .replace(/\s+/g, " ");
+}
+
+
+// 문제 하나 채점
+function check(item) {
+
+  const input = item.querySelector("input");
+  const answer = item.dataset.answer;
+
+  const correct =
+    normalize(input.value) === normalize(answer);
+
+  input.classList.remove("correct", "wrong");
+
+  input.classList.add(
+    correct ? "correct" : "wrong"
+  );
+
+  let feedback = item.querySelector(".feedback");
+
+  if (!feedback) {
+    feedback = document.createElement("span");
+    feedback.className = "feedback";
+    input.insertAdjacentElement("afterend", feedback);
+  }
+
+  feedback.textContent = correct ? "정답!" : "오답";
+
+  feedback.className =
+    "feedback " + (correct ? "good" : "bad");
+
+  updateProgress();
+}
+
+
+// 전체 채점
+function checkAll() {
+  getItems();
+  items.forEach(check);
+}
+
+
+// 정답 개수 업데이트
+function updateProgress() {
+
+  getItems();
+
+  let count = 0;
+
+  items.forEach(item => {
+
+    const input = item.querySelector("input");
+
+    if (
+      normalize(input.value) ===
+      normalize(item.dataset.answer)
+    ) {
+      count++;
+    }
+
+  });
+
+  document.getElementById("progress").textContent =
+    `${count} / ${items.length} 정답`;
+}
+
+
+// 정답 보기
+function toggleAnswers() {
+  document.getElementById("app")
+    .classList.toggle("show-answers");
+}
+
+
+// Fisher-Yates 랜덤 섞기
+function shuffleQuestions() {
+
+  sections.forEach(section => {
+
+    const questions = Array.from(
+      section.querySelectorAll(".item")
+    );
+
+    for (let i = questions.length - 1; i > 0; i--) {
+
+      const j = Math.floor(Math.random() * (i + 1));
+
+      [questions[i], questions[j]] =
+        [questions[j], questions[i]];
+
+    }
+
+    questions.forEach((question, index) => {
+
+      section.appendChild(question);
+
+      question.querySelector(".num").textContent =
+        (index + 1) + ".";
+
+    });
+
+  });
+
+}
+
+
+// 다시 풀기
+function resetAll() {
+
+  getItems();
+
+  items.forEach(item => {
+
+    const input = item.querySelector("input");
+
+    input.value = "";
+
+    input.classList.remove("correct", "wrong");
+
+    const feedback = item.querySelector(".feedback");
+
+    if (feedback) {
+      feedback.remove();
+    }
+
+  });
+
+  document.getElementById("app")
+    .classList.remove("show-answers");
+
+  // 다시 풀 때 순서 변경
+  shuffleQuestions();
+
+  updateProgress();
+
+}
+
+
+// Enter를 누르면 해당 문제 채점
+document.addEventListener("keydown", event => {
+
+  if (
+    event.key === "Enter" &&
+    event.target.tagName === "INPUT"
+  ) {
+
+    const item = event.target.closest(".item");
+
+    if (item) {
+      check(item);
+    }
+
+  }
+
+});
+
+
+// 입력할 때마다 정답 개수 업데이트
+document.addEventListener("input", event => {
+
+  if (event.target.tagName === "INPUT") {
+
+    event.target.classList.remove("correct", "wrong");
+
+    const feedback =
+      event.target.parentElement.querySelector(".feedback");
+
+    if (feedback) {
+      feedback.remove();
+    }
+
+    updateProgress();
+
+  }
+
+});
+
+
+// 처음 시작할 때 랜덤 섞기
+shuffleQuestions();
+
+getItems();
+
+updateProgress();
+
+</script>
+
+</body>
+</html>
