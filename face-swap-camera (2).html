@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>페이스 스왑 카메라</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "Noto Sans KR", "Malgun Gothic", sans-serif;
+    background: #121212; color: #eee;
+    display: flex; justify-content: center;
+  }
+  .app {
+    width: 100%; max-width: 1100px; height: 100vh; height: 100dvh;
+    display: flex; flex-direction: column; gap: 10px; padding: 12px;
+  }
+  .desc { font-size: 14px; line-height: 1.55; color: #b8b8b8; }
+  .view {
+    position: relative; flex: 1; min-height: 0;
+    background: #000; border-radius: 10px; overflow: hidden;
+  }
+  canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
+  video { display: none; }
+  .status {
+    position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%);
+    text-align: center; font-size: 15px; color: #ddd; padding: 0 20px; pointer-events: none;
+  }
+  .toast {
+    position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+    background: rgba(0,0,0,.75); color: #fff; font-size: 14px;
+    padding: 8px 14px; border-radius: 18px; max-width: 90%; text-align: center;
+    opacity: 0; transition: opacity .25s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; }
+  .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  .flash.go { animation: flash .18s ease-out; }
+  @keyframes flash { from { opacity: .85; } to { opacity: 0; } }
+
+  .controls {
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px;
+  }
+  .btn {
+    background: #2a2a2a; color: #eee; border: 1px solid #3a3a3a; border-radius: 8px;
+    padding: 10px 14px; font-size: 14px; cursor: pointer;
+  }
+  .btn:hover { background: #333; }
+  .upload { justify-self: start; }
+  .shutter {
+    width: 68px; height: 68px; border-radius: 50%; cursor: pointer;
+    background: #fff; border: 5px solid #121212; box-shadow: 0 0 0 3px #fff;
+  }
+  .shutter:active { transform: scale(.94); }
+  .thumb {
+    justify-self: end; width: 56px; height: 56px; border-radius: 8px; overflow: hidden;
+    background: #2a2a2a; border: 1px solid #3a3a3a; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; font-size: 12px; color: #999; padding: 0;
+  }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  .overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.94); z-index: 10;
+    display: none; flex-direction: column; padding: 14px; gap: 12px;
+  }
+  .overlay.open { display: flex; }
+  .overlay .bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .grid {
+    flex: 1; overflow: auto; display: grid; gap: 8px; align-content: start;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+  .grid img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; cursor: pointer; display: block; }
+  .empty { color: #888; font-size: 14px; padding: 20px 0; }
+  .viewer-img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+  a.btn { text-decoration: none; display: inline-block; }
+</style>
+</head>
+<body>
+<div class="app">
+  <p class="desc">
+    사진을 올리면 카메라 속 내 얼굴이 사진 속 얼굴로 바뀝니다. 정면이고 또렷한 얼굴 사진일수록 자연스러워요.
+    본인이나 동의받은 사람의 사진만 사용하세요. 올린 사진과 카메라 영상은 이 기기 밖으로 전송되지 않습니다.
+  </p>
+
+  <div class="view" id="viewBox">
+    <canvas id="view"></canvas>
+    <video id="video" playsinline muted></video>
+    <div class="status" id="status"></div>
+    <div class="toast" id="toast"></div>
+    <div class="flash" id="flash"></div>
+  </div>
+
+  <div class="controls">
+    <button class="btn upload" id="uploadBtn" type="button">사진 올리기</button>
+    <button class="shutter" id="shutter" type="button" aria-label="촬영"></button>
+    <button class="thumb" id="thumbBtn" type="button" aria-label="사진 보기">사진</button>
+  </div>
+  <input type="file" id="fileInput" accept="image/*" hidden>
+</div>
+
+<div class="overlay" id="gallery">
+  <div class="bar">
+    <strong>찍은 사진</strong>
+    <button class="btn" id="galleryClose" type="button">닫기</button>
+  </div>
+  <div class="grid" id="grid"></div>
+</div>
+
+<div class="overlay" id="viewer">
+  <div class="bar">
+    <button class="btn" id="viewerBack" type="button">목록</button>
+    <span>
+      <a class="btn" id="viewerDownload" download>저장</a>
+      <button class="btn" id="viewerDelete" type="button">삭제</button>
+    </span>
+  </div>
+  <img class="viewer-img" id="viewerImg" alt="">
+</div>
+
+<script type="module">
+/* ------------------------------------------------------------------
+   설정
+------------------------------------------------------------------ */
+const LIB   = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/vision_bundle.mjs';
+const WASM  = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+
+const N = 468;                       // 사용하는 랜드마크 수
+const DETECT_W = 480;                // 인식용 축소 영상 너비 (화면 화질과는 무관)
+
+// MediaPipe 얼굴 랜드마크 인덱스
+const OVAL = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
+const EYES = [263,249,390,373,374,380,381,382,362,466,388,387,386,385,384,398,
+              33,7,163,144,145,153,154,155,133,246,161,160,159,158,157,173];
+const INNER_LIP = [78,191,80,81,82,13,312,311,310,415,308,324,318,402,317,14,87,178,88,95];
+const FEATHER_OVAL = 0.14;           // 얼굴 가장자리 번짐 폭 (얼굴 너비 대비, 클수록 경계가 더 부드러움)
+const FEATHER_HOLE = 0.06;           // 눈·입 주변 번짐 폭
+const TINY = 40;                     // 색 비교용 축소 이미지 크기
+
+const $ = id => document.getElementById(id);
+const video = $('video'), canvas = $('view');
+const statusEl = $('status'), toastEl = $('toast');
+
+/* ------------------------------------------------------------------
+   작은 UI 도우미
+------------------------------------------------------------------ */
+function setStatus(msg) { statusEl.textContent = msg || ''; }
+let toastTimer = 0;
+function toast(msg, ms = 3000) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
+}
+
+/* ------------------------------------------------------------------
+   WebGL
+------------------------------------------------------------------ */
+const gl = canvas.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+if (!gl) { setStatus('이 브라우저에서는 WebGL을 사용할 수 없어요.'); throw new Error('no webgl'); }
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function makeProgram(vs, fs, attribs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  attribs.forEach((name, i) => gl.bindAttribLocation(p, i, name));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+
+// 배경(카메라 영상, 좌우반전)
+const bgProg = makeProgram(`
+  attribute vec2 aPos; varying vec2 vUv;
+  void main(){
+    vUv = vec2(1.0 - (aPos.x * 0.5 + 0.5), 1.0 - (aPos.y * 0.5 + 0.5));
+    gl_Position = vec4(aPos, 0.0, 1.0);
+  }`, `
+  precision mediump float; uniform sampler2D uTex; varying vec2 vUv;
+  void main(){ gl_FragColor = vec4(texture2D(uTex, vUv).rgb, 1.0); }`,
+  ['aPos']);
+
+// 얼굴 메시 (사진 텍스처를 내 얼굴 랜드마크 위치에 입힘)
+const meshProg = makeProgram(`
+  attribute vec2 aPos; attribute vec2 aUv; attribute float aW; attribute vec2 aLit; attribute vec3 aGain;
+  varying vec2 vUv; varying float vW; varying float vShade; varying vec3 vGain;
+  void main(){
+    vUv = aUv; vW = aW * aLit.y; vShade = aLit.x; vGain = aGain;
+    gl_Position = vec4((1.0 - aPos.x) * 2.0 - 1.0, 1.0 - aPos.y * 2.0, 0.0, 1.0);
+  }`, `
+  precision mediump float; uniform sampler2D uTex; uniform float uOpacity;
+  varying vec2 vUv; varying float vW; varying float vShade; varying vec3 vGain;
+  void main(){
+    vec3 c = texture2D(uTex, vUv).rgb * vGain * vShade;
+    float a = vW * vW * (3.0 - 2.0 * vW);          // 가장자리를 S자 곡선으로 부드럽게
+    gl_FragColor = vec4(clamp(c, 0.0, 1.0), a * uOpacity);
+  }`,
+  ['aPos', 'aUv', 'aW', 'aLit', 'aGain']);
+
+const bgBuf  = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, bgBuf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+
+const posBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+gl.bufferData(gl.ARRAY_BUFFER, N * 2 * 4, gl.DYNAMIC_DRAW);
+
+const uvBuf = gl.createBuffer(), wBuf = gl.createBuffer(), idxBuf = gl.createBuffer();
+const litBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, litBuf);
+gl.bufferData(gl.ARRAY_BUFFER, N * 2 * 4, gl.DYNAMIC_DRAW);
+const uBgTex = gl.getUniformLocation(bgProg, 'uTex');
+const uMeshTex = gl.getUniformLocation(meshProg, 'uTex');
+const uOpacity = gl.getUniformLocation(meshProg, 'uOpacity');
+const gainBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, gainBuf);
+gl.bufferData(gl.ARRAY_BUFFER, N * 3 * 4, gl.DYNAMIC_DRAW);
+
+function makeTexture(unit) {
+  const t = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  return t;
+}
+const videoTex  = makeTexture(0);
+const targetTex = makeTexture(1);
+
+/* ------------------------------------------------------------------
+   카메라
+------------------------------------------------------------------ */
+async function startCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw Object.assign(new Error('nomedia'), { name: 'NoMedia' });
+  }
+  // 화질은 낮추지 않고 그대로 유지 (부담은 인식 빈도 조절로 줄임)
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+    audio: false
+  });
+  video.srcObject = stream;
+  await video.play();
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  detCanvas.width = Math.min(DETECT_W, video.videoWidth);
+  detCanvas.height = Math.round(detCanvas.width * video.videoHeight / video.videoWidth);
+}
+const detCanvas = document.createElement('canvas');
+const detCtx = detCanvas.getContext('2d');
+function cameraError(e) {
+  if (e.name === 'NotAllowedError') return '카메라 권한을 허용해 주세요. (주소창 왼쪽 자물쇠 아이콘에서 변경할 수 있어요)';
+  if (e.name === 'NotFoundError') return '카메라를 찾을 수 없어요.';
+  if (e.name === 'NoMedia') return '이 주소에서는 카메라를 쓸 수 없어요. https 주소나 로컬 파일로 열어 주세요.';
+  return '카메라를 켜지 못했어요: ' + (e.message || e.name);
+}
+
+/* ------------------------------------------------------------------
+   얼굴 인식 모델
+------------------------------------------------------------------ */
+let FaceLandmarkerClass = null;
+let landmarker = null;
+
+async function initLandmarker() {
+  const mp = await import(LIB);
+  FaceLandmarkerClass = mp.FaceLandmarker;
+  const fileset = await mp.FilesetResolver.forVisionTasks(WASM);
+  const make = delegate => mp.FaceLandmarker.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath: MODEL, delegate },
+    runningMode: 'VIDEO',
+    numFaces: 1,
+    outputFaceBlendshapes: false,
+    outputFacialTransformationMatrixes: false
+  });
+  try { landmarker = await make('GPU'); }
+  catch (e) { console.warn('GPU 실패, CPU로 전환', e); landmarker = await make('CPU'); }
+}
+
+/* ------------------------------------------------------------------
+   사진(타깃) 처리: 메시 구성, 가장자리/눈/입 부드럽게, 피부색 평균
+------------------------------------------------------------------ */
+let mesh = null;            // { indexCount }
+let targetCol = null;       // 사진 속 정점별 피부색 (색 맞춤용)
+let busy = false;           // 사진 분석 중에는 실시간 인식 잠시 멈춤
+
+function buildAdjacency() {
+  const adj = Array.from({ length: N }, () => new Set());
+  for (const c of FaceLandmarkerClass.FACE_LANDMARKS_TESSELATION) {
+    if (c.start < N && c.end < N) { adj[c.start].add(c.end); adj[c.end].add(c.start); }
+  }
+  return adj;
+}
+
+function triContains(ax, ay, bx, by, cx, cy, px, py) {
+  const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+  if (Math.abs(d) < 1e-12) return true;
+  const l1 = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / d;
+  const l2 = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / d;
+  const l3 = 1 - l1 - l2;
+  const e = 0.02;
+  return l1 > e && l2 > e && l3 > e;
+}
+
+function buildMesh(lm, iw, ih) {
+  const adj = buildAdjacency();
+
+  // 연결선(그물)에서 삼각형 추출
+  let tris = [];
+  for (let a = 0; a < N; a++) {
+    for (const b of adj[a]) {
+      if (b <= a) continue;
+      for (const c of adj[b]) {
+        if (c > b && adj[a].has(c)) tris.push([a, b, c]);
+      }
+    }
+  }
+
+  // 사진 속 좌표 기준으로 이상하게 큰(다른 점을 덮는) 삼각형 제거
+  const area = t => {
+    const [a, b, c] = t;
+    return Math.abs((lm[b].x - lm[a].x) * (lm[c].y - lm[a].y) - (lm[c].x - lm[a].x) * (lm[b].y - lm[a].y)) / 2;
+  };
+  const areas = tris.map(area).sort((x, y) => x - y);
+  const median = areas[Math.floor(areas.length / 2)] || 0;
+  tris = tris.filter(t => {
+    const ar = area(t);
+    if (ar <= median * 2.5) return true;
+    const [a, b, c] = t;
+    for (let p = 0; p < N; p++) {
+      if (p === a || p === b || p === c) continue;
+      if (triContains(lm[a].x, lm[a].y, lm[b].x, lm[b].y, lm[c].x, lm[c].y, lm[p].x, lm[p].y)) return false;
+    }
+    return true;
+  });
+
+  // 얼굴 너비 대비 '거리'로 투명도를 정함: 윤곽 쪽으로 갈수록, 눈·입 쪽으로 갈수록 서서히 투명
+  const px = i => lm[i].x * iw, py = i => lm[i].y * ih;
+  const faceW = Math.hypot(px(454) - px(234), py(454) - py(234)) || 1;
+  const segDist = (x, y, ax, ay, bx, by) => {
+    const dx = bx - ax, dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(x - (ax + t * dx), y - (ay + t * dy));
+  };
+  const holes = [...EYES, ...INNER_LIP];
+  const weights = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    let dO = 1e9;
+    for (let k = 0; k < OVAL.length; k++) {
+      const a = OVAL[k], b = OVAL[(k + 1) % OVAL.length];
+      dO = Math.min(dO, segDist(px(i), py(i), px(a), py(a), px(b), py(b)));
+    }
+    let dH = 1e9;
+    for (const h of holes) dH = Math.min(dH, Math.hypot(px(i) - px(h), py(i) - py(h)));
+    weights[i] = Math.min(smooth01(0, FEATHER_OVAL, dO / faceW), smooth01(0, FEATHER_HOLE, dH / faceW));
+  }
+
+  // 색 맞춤에 믿을 수 있는 점(가장자리·눈·입에서 두 칸 이상 안쪽)
+  const bfs = sources => {
+    const d = new Int16Array(N).fill(99), q = [];
+    for (const s of sources) { d[s] = 0; q.push(s); }
+    for (let i = 0; i < q.length; i++) {
+      const v = q[i];
+      for (const n of adj[v]) if (d[n] > d[v] + 1) { d[n] = d[v] + 1; q.push(n); }
+    }
+    return d;
+  };
+  const rO = bfs(OVAL), rH = bfs(holes);
+  const valid = new Uint8Array(N);
+  for (let i = 0; i < N; i++) valid[i] = (rO[i] >= 2 && rH[i] >= 2) ? 1 : 0;
+  const adjArr = adj.map(set => [...set]);
+
+  const uv = new Float32Array(N * 2);
+  for (let i = 0; i < N; i++) { uv[2 * i] = lm[i].x; uv[2 * i + 1] = lm[i].y; }
+  const idx = new Uint16Array(tris.flat());
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);  gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, wBuf);   gl.bufferData(gl.ARRAY_BUFFER, weights, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+  return { indexCount: idx.length, idx, adj: adjArr, valid };
+}
+
+// 색 비교용 작은 이미지 도우미
+const tinyC = document.createElement('canvas'); tinyC.width = TINY; tinyC.height = TINY;
+const tinyCtx = tinyC.getContext('2d', { willReadFrequently: true });
+
+function faceBox(getX, getY) {
+  let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+  for (let i = 0; i < N; i++) {
+    const x = getX(i), y = getY(i);
+    if (x < x0) x0 = x; if (x > x1) x1 = x;
+    if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  const mx = (x1 - x0) * 0.12, my = (y1 - y0) * 0.12;
+  return { x0: Math.max(0, x0 - mx), y0: Math.max(0, y0 - my), x1: Math.min(1, x1 + mx), y1: Math.min(1, y1 + my) };
+}
+
+function sampleTiny(d, nx, ny, out, o) {
+  const fx = Math.min(TINY - 1.001, Math.max(0, nx * (TINY - 1)));
+  const fy = Math.min(TINY - 1.001, Math.max(0, ny * (TINY - 1)));
+  const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+  for (let k = 0; k < 3; k++) {
+    const p = (x, y) => d[(y * TINY + x) * 4 + k];
+    const top = p(x0, y0) * (1 - tx) + p(x0 + 1, y0) * tx;
+    const bot = p(x0, y0 + 1) * (1 - tx) + p(x0 + 1, y0 + 1) * tx;
+    out[o + k] = (top * (1 - ty) + bot * ty) / 255;
+  }
+}
+
+async function applyTarget(file) {
+  if (!landmarker) throw new Error('얼굴 인식 모델을 아직 불러오는 중이에요. 잠시 후 다시 시도해 주세요.');
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const scale = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * scale));
+  c.height = Math.max(1, Math.round(bmp.height * scale));
+  const cx = c.getContext('2d', { willReadFrequently: true });
+  cx.drawImage(bmp, 0, 0, c.width, c.height);
+  if (bmp.close) bmp.close();
+
+  busy = true;
+  let res;
+  try {
+    await landmarker.setOptions({ runningMode: 'IMAGE' });
+    res = landmarker.detect(c);
+  } finally {
+    await landmarker.setOptions({ runningMode: 'VIDEO' });
+    busy = false;
+  }
+  if (!res.faceLandmarks || !res.faceLandmarks.length) {
+    throw new Error('사진에서 얼굴을 찾지 못했어요. 얼굴이 또렷한 정면 사진을 사용해 주세요.');
+  }
+  const lm = res.faceLandmarks[0];
+
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, targetTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+
+  const newMesh = buildMesh(lm, c.width, c.height);
+
+  // 사진 속 정점별 피부색 (얼굴 영역을 작게 줄여 평균낸 값)
+  const tb = faceBox(i => lm[i].x, i => lm[i].y);
+  tinyCtx.drawImage(c, tb.x0 * c.width, tb.y0 * c.height, (tb.x1 - tb.x0) * c.width, (tb.y1 - tb.y0) * c.height, 0, 0, TINY, TINY);
+  const td = tinyCtx.getImageData(0, 0, TINY, TINY).data;
+  const col = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    sampleTiny(td, (lm[i].x - tb.x0) / (tb.x1 - tb.x0 || 1), (lm[i].y - tb.y0) / (tb.y1 - tb.y0 || 1), col, 3 * i);
+  }
+  targetCol = col;
+  mesh = newMesh;
+  faceVisible = false; gainReady = false; litReady = false;
+}
+
+/* ------------------------------------------------------------------
+   실시간 루프
+------------------------------------------------------------------ */
+const sm  = new Float32Array(N * 2);     // 부드럽게 보정한 내 얼굴 랜드마크 (x, y)
+const smz = new Float32Array(N);         // 깊이(z)
+const lit = new Float32Array(N * 2);     // 정점별 [명암, 투명도]
+const nrm = new Float32Array(N * 3);     // 정점 법선 계산용
+const gainArr = new Float32Array(N * 3).fill(1);   // 정점별 색 보정값
+const gainRaw = new Float32Array(N * 3), gainTmp = new Float32Array(N * 3), colTmp = new Float32Array(3);
+let faceVisible = false, missCount = 0, litReady = false, gainReady = false, presence = 0;
+let frameIdx = 0, detectEvery = 1, detectMs = 0, sampleTick = 0;
+let videoTexReady = false, wantCapture = false;
+let lastVideoTime = -1;
+
+// 입체감: 얼굴 깊이(z)로 만든 법선에 가벼운 조명을 적용
+const LIGHT = (() => { const v = [0.3, -0.45, -0.85], l = Math.hypot(v[0], v[1], v[2]); return v.map(x => x / l); })();
+const SHADE_BASE = -LIGHT[2];            // 정면 법선(0,0,-1)과 조명의 내적
+const SHADE_K = 0.55;                    // 명암 세기 (클수록 입체감 강함)
+
+// 얼굴 곳곳의 피부색을 내 영상과 맞춤 (밝기·톤이 달라 생기는 경계를 줄임)
+function updateColorField() {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const b = faceBox(i => sm[2 * i], i => sm[2 * i + 1]);
+  tinyCtx.drawImage(video, b.x0 * vw, b.y0 * vh, (b.x1 - b.x0) * vw, (b.y1 - b.y0) * vh, 0, 0, TINY, TINY);
+  const d = tinyCtx.getImageData(0, 0, TINY, TINY).data;
+  const bw = b.x1 - b.x0 || 1, bh = b.y1 - b.y0 || 1;
+  for (let i = 0; i < N; i++) {
+    sampleTiny(d, (sm[2 * i] - b.x0) / bw, (sm[2 * i + 1] - b.y0) / bh, colTmp, 0);
+    for (let k = 0; k < 3; k++) {
+      gainRaw[3 * i + k] = Math.min(1.5, Math.max(0.65, colTmp[k] / Math.max(targetCol[3 * i + k], 0.04)));
+    }
+  }
+  // 윤곽 가장자리, 눈/입 안쪽은 믿기 어려우니 안쪽 이웃 값으로 채움
+  const ok = Uint8Array.from(mesh.valid);
+  for (let pass = 0; pass < 4; pass++) {
+    const fill = [];
+    for (let i = 0; i < N; i++) {
+      if (ok[i]) continue;
+      let s0 = 0, s1 = 0, s2 = 0, n = 0;
+      for (const j of mesh.adj[i]) if (ok[j]) { s0 += gainRaw[3 * j]; s1 += gainRaw[3 * j + 1]; s2 += gainRaw[3 * j + 2]; n++; }
+      if (n) fill.push([i, s0 / n, s1 / n, s2 / n]);
+    }
+    if (!fill.length) break;
+    for (const f of fill) { gainRaw[3 * f[0]] = f[1]; gainRaw[3 * f[0] + 1] = f[2]; gainRaw[3 * f[0] + 2] = f[3]; ok[f[0]] = 1; }
+  }
+  // 이웃끼리 평균내서 부드럽게
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < N; i++) {
+      const nb = mesh.adj[i];
+      for (let k = 0; k < 3; k++) {
+        let s = gainRaw[3 * i + k];
+        for (const j of nb) s += gainRaw[3 * j + k];
+        gainTmp[3 * i + k] = s / (nb.length + 1);
+      }
+    }
+    gainRaw.set(gainTmp);
+  }
+  if (!gainReady) { gainArr.set(gainRaw); gainReady = true; }
+  else for (let i = 0; i < gainArr.length; i++) gainArr[i] += (gainRaw[i] - gainArr[i]) * 0.35;
+}
+
+const smooth01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+function updateDepthShading() {
+  const W = canvas.width, H = canvas.height, idx = mesh.idx;
+  nrm.fill(0);
+  const add = (v, x, y, z) => { nrm[3 * v] += x; nrm[3 * v + 1] += y; nrm[3 * v + 2] += z; };
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+    const ax = sm[2 * a] * W, ay = sm[2 * a + 1] * H, az = smz[a] * W;
+    const e1x = sm[2 * b] * W - ax, e1y = sm[2 * b + 1] * H - ay, e1z = smz[b] * W - az;
+    const e2x = sm[2 * c] * W - ax, e2y = sm[2 * c + 1] * H - ay, e2z = smz[c] * W - az;
+    let nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+    if (nz > 0) { nx = -nx; ny = -ny; nz = -nz; }     // 항상 카메라 쪽을 향하게
+    add(a, nx, ny, nz); add(b, nx, ny, nz); add(c, nx, ny, nz);
+  }
+  for (let i = 0; i < N; i++) {
+    const x = nrm[3 * i], y = nrm[3 * i + 1], z = nrm[3 * i + 2];
+    const l = Math.hypot(x, y, z) || 1;
+    const nx = x / l, ny = y / l, nz = z / l;
+    const dot = nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2];
+    const shade = Math.min(1.22, Math.max(0.78, 1 + SHADE_K * (dot - SHADE_BASE)));
+    const fade = smooth01(0.05, 0.35, -nz);           // 옆으로 크게 꺾인 부분은 서서히 투명
+    if (!litReady) { lit[2 * i] = shade; lit[2 * i + 1] = fade; }
+    else {
+      lit[2 * i]     += (shade - lit[2 * i]) * 0.3;   // 프레임마다 깜박이지 않게 천천히 따라감
+      lit[2 * i + 1] += (fade - lit[2 * i + 1]) * 0.3;
+    }
+  }
+  litReady = true;
+}
+
+function detect(now) {
+  // 인식은 축소한 영상으로 (화면 화질은 그대로, 인식 비용만 줄임)
+  detCtx.drawImage(video, 0, 0, detCanvas.width, detCanvas.height);
+  const t0 = performance.now();
+  const res = landmarker.detectForVideo(detCanvas, now);
+  const dt = performance.now() - t0;
+  detectMs = detectMs ? detectMs * 0.85 + dt * 0.15 : dt;
+  if (detectMs > 55 && detectEvery < 2) detectEvery++;
+  else if (detectMs < 30 && detectEvery > 1) detectEvery--;
+
+  if (res.faceLandmarks && res.faceLandmarks.length) {
+    const lm = res.faceLandmarks[0];
+    if (!faceVisible) {
+      for (let i = 0; i < N; i++) { sm[2 * i] = lm[i].x; sm[2 * i + 1] = lm[i].y; smz[i] = lm[i].z; }
+      litReady = false;
+    } else {
+      // 많이 움직일 때는 거의 그대로 따라가고, 가만히 있을 때는 떨림을 강하게 줄임
+      let d = 0;
+      for (let i = 0; i < N; i++) d += Math.abs(lm[i].x - sm[2 * i]) + Math.abs(lm[i].y - sm[2 * i + 1]);
+      d /= N * 2;
+      const a = Math.min(1, 0.25 + d * 150);
+      const az = a * 0.6;                         // 깊이값은 더 흔들리므로 더 부드럽게
+      for (let i = 0; i < N; i++) {
+        sm[2 * i]     += (lm[i].x - sm[2 * i]) * a;
+        sm[2 * i + 1] += (lm[i].y - sm[2 * i + 1]) * a;
+        smz[i]        += (lm[i].z - smz[i]) * az;
+      }
+    }
+    faceVisible = true; missCount = 0;
+    if (sampleTick++ % 3 === 0) updateColorField();
+  } else if (++missCount > 3) {
+    faceVisible = false;
+  }
+}
+
+function render() {
+  // 1) 카메라 영상
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, videoTex);
+  if (!videoTexReady) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video); videoTexReady = true; }
+  else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, video);
+  gl.useProgram(bgProg);
+  gl.uniform1i(uBgTex, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bgBuf);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  for (let k = 1; k <= 4; k++) gl.disableVertexAttribArray(k);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+  // 2) 사진 얼굴 메시 (나타나고 사라질 때도 부드럽게)
+  if (mesh && presence > 0.01) {
+    updateDepthShading();
+    gl.useProgram(meshProg);
+    gl.uniform1i(uMeshTex, 1);
+    gl.uniform1f(uOpacity, presence);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, sm);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, wBuf);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, litBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, lit);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 2, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, gainBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, gainArr);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 3, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.drawElements(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0);
+    gl.disable(gl.BLEND);
+  }
+
+  // 3) 촬영 요청은 그린 직후에 캔버스를 바로 저장
+  if (wantCapture) {
+    wantCapture = false;
+    canvas.toBlob(blob => { if (blob) addPhoto(blob); }, 'image/jpeg', 0.92);
+  }
+}
+
+function processFrame(now) {
+  if (landmarker && mesh && !busy) {
+    if (frameIdx++ % detectEvery === 0) { try { detect(now); } catch (e) { console.warn(e); } }
+  }
+  presence += ((faceVisible ? 1 : 0) - presence) * (faceVisible ? 0.45 : 0.3);
+  render();
+}
+
+// 새 카메라 프레임이 나올 때마다 정확히 한 번 처리 (지원되면 requestVideoFrameCallback 사용)
+function startLoop() {
+  if ('requestVideoFrameCallback' in video) {
+    const tick = () => { video.requestVideoFrameCallback(tick); processFrame(performance.now()); };
+    video.requestVideoFrameCallback(tick);
+  } else {
+    const tick = () => {
+      requestAnimationFrame(tick);
+      if (video.readyState < 2 || video.currentTime === lastVideoTime) return;
+      lastVideoTime = video.currentTime;
+      processFrame(performance.now());
+    };
+    tick();
+  }
+}
+
+/* ------------------------------------------------------------------
+   사진 올리기 / 촬영 / 사진 보기
+------------------------------------------------------------------ */
+const fileInput = $('fileInput');
+$('uploadBtn').onclick = () => fileInput.click();
+fileInput.onchange = async e => {
+  const f = e.target.files[0];
+  fileInput.value = '';
+  if (!f) return;
+  toast('사진을 분석하는 중…', 10000);
+  try {
+    await applyTarget(f);
+    toast('적용됐어요. 카메라를 바라보세요.');
+  } catch (err) {
+    toast(err.message || '사진을 처리하지 못했어요.', 4500);
+  }
+};
+
+const photos = [];   // { url, name }
+const thumbBtn = $('thumbBtn');
+function refreshThumb() {
+  thumbBtn.innerHTML = '';
+  if (!photos.length) { thumbBtn.textContent = '사진'; return; }
+  const img = document.createElement('img');
+  img.src = photos[0].url; img.alt = '';
+  thumbBtn.appendChild(img);
+}
+
+function addPhoto(blob) {
+  const url = URL.createObjectURL(blob);
+  photos.unshift({ url, name: 'photo-' + Date.now() + '.jpg' });
+  refreshThumb();
+}
+$('shutter').onclick = () => {
+  if (!video.videoWidth) return;
+  wantCapture = true;
+  const fl = $('flash');
+  fl.classList.remove('go'); void fl.offsetWidth; fl.classList.add('go');
+};
+
+const gallery = $('gallery'), viewer = $('viewer'), grid = $('grid');
+let viewing = -1;
+function renderGrid() {
+  grid.innerHTML = '';
+  if (!photos.length) {
+    const p = document.createElement('p');
+    p.className = 'empty'; p.textContent = '아직 찍은 사진이 없어요.';
+    grid.appendChild(p); return;
+  }
+  photos.forEach((ph, i) => {
+    const img = document.createElement('img');
+    img.src = ph.url; img.alt = '';
+    img.onclick = () => openViewer(i);
+    grid.appendChild(img);
+  });
+}
+function openViewer(i) {
+  viewing = i;
+  $('viewerImg').src = photos[i].url;
+  const dl = $('viewerDownload');
+  dl.href = photos[i].url; dl.download = photos[i].name;
+  viewer.classList.add('open');
+}
+thumbBtn.onclick = () => { renderGrid(); gallery.classList.add('open'); };
+$('galleryClose').onclick = () => gallery.classList.remove('open');
+$('viewerBack').onclick = () => viewer.classList.remove('open');
+$('viewerDelete').onclick = () => {
+  if (viewing < 0) return;
+  URL.revokeObjectURL(photos[viewing].url);
+  photos.splice(viewing, 1);
+  viewing = -1;
+  viewer.classList.remove('open');
+  refreshThumb(); renderGrid();
+};
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { viewer.classList.remove('open'); gallery.classList.remove('open'); }
+  if (e.key === ' ' && !gallery.classList.contains('open') && !viewer.classList.contains('open')) {
+    e.preventDefault(); $('shutter').click();
+  }
+});
+
+/* ------------------------------------------------------------------
+   시작
+------------------------------------------------------------------ */
+(async function main() {
+  setStatus('카메라를 켜는 중…');
+  try { await startCamera(); }
+  catch (e) { setStatus(cameraError(e)); return; }
+  setStatus('얼굴 인식 모델을 불러오는 중…');
+  startLoop();
+  try {
+    await initLandmarker();
+    setStatus('');
+    toast('준비됐어요. 사진을 올려 보세요.');
+  } catch (e) {
+    console.error(e);
+    setStatus('얼굴 인식 모델을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.');
+  }
+})();
+</script>
+</body>
+</html>
